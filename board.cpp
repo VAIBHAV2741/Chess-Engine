@@ -30,22 +30,30 @@ void setupBoard() {
     board[60]=-KING; board[61]=-BISHOP; board[62]=-KNIGHT; board[63]=-ROOK;
 }
 
-int main() {
-
-    setupBoard();
-
-    getLegalMoves(1);
-
-    cout << "Legal moves: " << legalCount << endl;
-
-    for(int i = 0; i < legalCount; i++) {
-
-        cout << "from=" << legalMoves[i].from
-             << " to="  << legalMoves[i].to
-             << " piece=" << legalMoves[i].piece
-             << endl;
+void printBoard() {
+    cout << "  +-----------------+" << endl;
+    for (int row = 7; row >= 0; row--) {
+        cout << row + 1 << " | ";
+        for (int col = 0; col < 8; col++) {
+            int piece = board[row * 8 + col];
+            char c = '.';
+            if (piece == PAWN) c = 'P';
+            else if (piece == KNIGHT) c = 'N';
+            else if (piece == BISHOP) c = 'B';
+            else if (piece == ROOK) c = 'R';
+            else if (piece == QUEEN) c = 'Q';
+            else if (piece == KING) c = 'K';
+            else if (piece == -PAWN) c = 'p';
+            else if (piece == -KNIGHT) c = 'n';
+            else if (piece == -BISHOP) c = 'b';
+            else if (piece == -ROOK) c = 'r';
+            else if (piece == -QUEEN) c = 'q';
+            else if (piece == -KING) c = 'k';
+            cout << c << " ";
+        }
+        cout << "|" << endl;
     }
-
-    return 0;
+    cout << "  +-----------------+" << endl;
+    cout << "    a b c d e f g h" << endl;
 }
 
