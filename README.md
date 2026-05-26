@@ -1,103 +1,282 @@
-# AntGravity Chess Engine
+#  Chess Engine in C++
 
-## What is this?
-AntGravity is a lightweight, high-performance chess engine built completely from scratch in C++. It is designed with modularity, architectural clarity, and educational value in mind, targeting a playing strength of ~1000 ELO. It features a fast 1D array board representation, pseudo-legal move generation with check filtering, a custom evaluation function, and a Negamax search algorithm with Alpha-Beta pruning.
+A chess engine built from scratch in C++, targeting ~1000 ELO strength. Built as a learning project to understand how chess engines actually work under the hood — board representation, move generation, evaluation, and search algorithms.
+
+---
 
 ## Project Structure
-Here is the layout of the project's source and header files, each serving a specific component of the engine:
 
-- **`board.cpp`**: Implements the board representation, starting board setup (`setupBoard()`), and the beautiful `printBoard()` console renderer.
-- **`board.h`**: Declares board-related constants (piece values), helper macros (`RANK`, `FILE`), and board functions.
-- **`moveLogic.cpp`**: Core move generation and validation, including sliding rays, offsets, and check detection.
-- **`moveLogic.h`**: Declares the `Move` structure and functions for making, undoing, and generating moves.
-- **`moves.h`**: A compatibility header wrapper linking directly to `moveLogic.h`.
-- **`evaluation.cpp`**: Implements material scoring evaluation and prints game state predictions.
-- **`evaluation.h`**: Declares piece values in centipawns and evaluation function signatures.
-- **`search.cpp`**: Core Negamax depth-based search and Alpha-Beta pruning algorithms.
-- **`search.h`**: Declares search constants (`INF`, `MATE_SCORE`) and main search entry points.
-- **`main.cpp`**: Main driver program that sets up the game, runs the evaluation, initiates the best-move search, and displays results.
-
-## How to Compile & Run
-Compile the chess engine using any C++17 compliant compiler (such as GCC/g++):
-
-```bash
-g++ -o chess_engine main.cpp board.cpp evaluation.cpp search.cpp -std=c++17
+```
+ChessEngine/
+├── board.h          → piece constants, board declaration
+├── board.cpp        → 8x8 board setup, printBoard()
+├── moves.h          → Move struct, moveList declarations
+├── moveLogic.cpp    → move generation, legal move validation
+├── evaluation.h     → piece values, PSQT tables
+├── evaluation.cpp   → material + positional scoring
+├── search.h         → negamax, getBestMove declarations
+├── search.cpp       → negamax search with alpha-beta pruning
+└── main.cpp         → entry point
 ```
 
-Run the compiled executable:
+---
+
+## How to Compile and Run
+
 ```bash
+g++ -o chess_engine main.cpp board.cpp moveLogic.cpp evaluation.cpp search.cpp -std=c++17
 ./chess_engine
 ```
 
 ---
 
-## Day 1 — Board Representation & Move Generation
-Our first milestone laid down the mathematical and structural foundation of the chessboard and chess moves.
+## How It Works
 
-### 1D Board Representation (8x8 Layout)
-The chessboard is represented using a single **flat 64-element 1D array** (`board[64]`). Coordinates range from `0` (a1) to `63` (h8).
-* **Piece Encoding:** 
-  * Positive numbers represent **White** pieces.
-  * Negative numbers represent **Black** pieces.
-  * `0` represents an empty square.
-* **Piece Values:**
-  * `PAWN = 1`, `KNIGHT = 2`, `BISHOP = 3`, `ROOK = 4`, `QUEEN = 5`, `KING = 6`
+### 1. Board Representation
 
-### Move Representation
-Moves are stored inside a highly-optimized `Move` struct to ensure high throughput during deep searches:
-```cpp
-struct Move {
-    int from;      // Starting square (0-63)
-    int to;        // Destination square (0-63)
-    int piece;     // Moving piece code (signed)
-    int captured;  // Captured piece code (0 if none)
-};
+The entire chessboard is stored as an 8x8 integer matrix. Each cell holds one integer representing the piece on that square.
+
 ```
-* All generated moves are stored inside a dedicated flat array `moveList[218]` (since 218 is the maximum possible legal moves in any chess position).
+Positive = White piece
+Negative = Black piece
+Zero     = Empty square
 
-### Move Generation Algorithms
-1. **Knight Moves:** Generated using a fast pre-calculated offset table (`{-17, -15, -10, -6, 6, 10, 15, 17}`) combined with strict boundary checking to verify square distance (`abs(FILE(to) - FILE(from)) <= 2`) to handle wrapping.
-2. **Sliding Pieces (Bishop, Rook, Queen):** Raycast along directional vectors until they hit a board boundary, a friendly piece (blocked), or an enemy piece (capture opportunity).
-3. **Pawns:** Special cases handling pawn-specific rules:
-   * Single push (`+8` or `-8` depending on color).
-   * Double push (only from starting rank, verifying intermediate square is empty).
-   * Diagonal captures (`+7, +9` or `-7, -9` depending on color) verifying an enemy piece is present.
-4. **Legal Move Validation:** The engine employs a **Make/Undo** paradigm:
-   * Generates all pseudo-legal moves.
-   * Plays the move on the board (`makeMove`).
-   * Evaluates if the friendly king is placed in check (`isInCheck`).
-   * Reverts the move (`undoMove`).
-   * Only adds safe, legal moves to `legalMoves[218]`.
+PAWN=1  KNIGHT=2  BISHOP=3  ROOK=4  QUEEN=5  KING=6
+```
+
+Starting position in memory:
+
+```
+board[7] = {-4, -2, -3, -5, -6, -3, -2, -4}  ← Black back rank
+board[6] = {-1, -1, -1, -1, -1, -1, -1, -1}  ← Black pawns
+board[5] = { 0,  0,  0,  0,  0,  0,  0,  0}  ← empty
+board[4] = { 0,  0,  0,  0,  0,  0,  0,  0}  ← empty
+board[3] = { 0,  0,  0,  0,  0,  0,  0,  0}  ← empty
+board[2] = { 0,  0,  0,  0,  0,  0,  0,  0}  ← empty
+board[1] = { 1,  1,  1,  1,  1,  1,  1,  1}  ← White pawns
+board[0] = { 4,  2,  3,  5,  6,  3,  2,  4}  ← White back rank
+```
 
 ---
 
-## Day 2 — Evaluation & Search
-Our second milestone introduced intelligence to the engine, allowing it to evaluate positions and search ahead.
+### 2. Move Representation
 
-### Centipawn-based Material Evaluation
-The engine assesses how favorable a position is by summing up piece values using standard centipawn metrics:
-* **Pawn:** 100 cp
-* **Knight:** 320 cp
-* **Bishop:** 330 cp
-* **Rook:** 500 cp
-* **Queen:** 900 cp
-* *Note:* The **King** is skipped when adding piece values in `getMaterialScore()` because the King is never captured (the game ends on checkmate).
+Every move is stored as a struct:
 
-$$\text{Score} = \sum (\text{White Material}) - \sum (\text{Black Material})$$
+```cpp
+struct Move {
+    int from_row, from_col;  // where piece came from
+    int to_row,   to_col;    // where piece is going
+    int piece;               // which piece moved
+    int captured;            // what was captured (0 = nothing)
+};
+```
 
-A positive score indicates White is winning, whereas a negative score indicates Black is winning.
+All possible moves are stored in a flat array:
 
-### Beyond Material: Search and Checkmate
-While material is a vital baseline, relying on material alone fails in tactical situations (e.g. checkmate sequences). An engine must search future moves to evaluate if a move leads to a checkmate or a winning position.
+```cpp
+Move moveList[218];   // 218 = max legal moves in any position
+int  moveCount = 0;
+```
 
-### Negamax Search with Alpha-Beta Pruning
-The search engine utilizes the recursive **Negamax** algorithm, which simplifies minimax by exploiting the zero-sum nature of chess:
-$$\text{Negamax}(node) = \max(-\text{Negamax}(child))$$
+---
 
-* **Depth-based search:** By default, it searches at depth 3, checking thousands of board states in milliseconds.
-* **Alpha-Beta Pruning:** It prunes branches of the search tree that are mathematically proven to be worse than previously evaluated moves (using boundaries `alpha` and `beta`), drastically reducing the search time.
-* **Human-Readable UCI Move Notation:** Converts internal array coordinates (e.g., `21` and `35`) into standard chess coordinate notation (e.g., `f3d5`) using:
-  ```cpp
-  col = square % 8  // 'a' + col
-  row = square / 8  // '1' + row
-  ```
+### 3. Move Generation
+
+Each piece type has its own generation logic:
+
+**Knight** uses a fixed offset table — 8 possible L-shaped jumps from any square:
+
+```cpp
+int knightOffsets[8] = {-17, -15, -10, -6, 6, 10, 15, 17};
+```
+
+**Bishop, Rook, Queen** use Ray Casting — fire a ray in a direction and keep sliding until hitting a piece or the board edge:
+
+```
+Empty square   → add move, keep sliding
+Enemy piece    → add capture, stop
+Own piece      → stop
+```
+
+**Pawns** have special cases — forward push, double push from starting rank, diagonal captures only when enemy is present.
+
+**King** checks all 8 surrounding squares.
+
+---
+
+### 4. Legal Move Validation
+
+Not every generated move is legal. A move is illegal if it leaves your own king in check. Every candidate move goes through:
+
+```
+makeMove()     → apply move to board
+isInCheck()    → is king now under attack?
+undoMove()     → restore board
+
+YES → illegal, discard
+NO  → legal, keep
+```
+
+`isInCheck()` works by finding the king's square and checking if any enemy piece can attack it — using the same ray casting and offset logic from move generation.
+
+---
+
+### 5. Evaluation Function
+
+The evaluation function scans the entire board and returns a score:
+
+```
+Score = White material + White PSQT bonus
+      - Black material - Black PSQT bonus
+
+Positive → White is winning
+Negative → Black is winning
+Zero     → Equal position
+```
+
+**Material values in centipawns (100cp = 1 pawn):**
+
+```
+Pawn   = 100
+Knight = 320
+Bishop = 330
+Rook   = 500
+Queen  = 900
+```
+
+**Piece Square Tables (PSQT)** add positional bonuses on top of material. Every piece has an 8x8 table of bonuses and penalties:
+
+```
+Knight PSQT (from White's perspective):
+
+-50 -40 -30 -30 -30 -30 -40 -50
+-40 -20   0   0   0   0 -20 -40
+-30   0  10  15  15  10   0 -30
+-30   5  15  20  20  15   5 -30   ← center bonus
+-30   0  15  20  20  15   0 -30
+-30   5  10  15  15  10   5 -30
+-40 -20   0   5   5   0 -20 -40
+-50 -40 -30 -30 -30 -30 -40 -50   ← corner penalty
+```
+
+Knight on d4: 320 + 20 = 340
+Knight on a1: 320 - 50 = 270
+
+For Black pieces the table is mirrored vertically (row index flipped) since Black advances in the opposite direction.
+
+---
+
+### 6. Search — Negamax with Alpha-Beta Pruning
+
+The engine uses **Negamax** — a recursive algorithm that looks N moves into the future:
+
+```
+negamax(depth):
+    if depth == 0:
+        return evaluate()        ← score the position
+    
+    for every legal move:
+        makeMove()
+        score = -negamax(depth-1)  ← flip perspective!
+        undoMove()
+    
+    return best score
+```
+
+The negative sign flips perspective at every level. What is good for me is bad for my opponent. One function handles both sides.
+
+Checkmate is handled as:
+```
+No legal moves + in check  → return -99999 (losing)
+No legal moves + not check → return 0 (stalemate)
+```
+
+**Alpha-Beta Pruning** cuts branches that will never be chosen:
+
+```
+Alpha = my best score so far (guaranteed floor)
+Beta  = opponent's best score (their ceiling on me)
+
+When Alpha >= Beta → PRUNE
+Stop exploring this branch — opponent already has better elsewhere
+```
+
+Result:
+```
+Without pruning → 27,000 nodes at depth 3
+With pruning    →  1,700 nodes at depth 3
+Same result. 16x faster.
+```
+
+**Search depth = 3**, targeting ~1000 ELO strength.
+
+---
+
+### 7. Full Engine Flow
+
+```
+setupBoard()
+      ↓
+getLegalMoves(side)
+      ↓
+getBestMove(side, depth=3)
+      ↓
+negamax(depth=3, alpha, beta)
+      ↓
+negamax(depth=2) → negamax(depth=1) → negamax(depth=0)
+      ↓
+evaluate() → material score + PSQT bonus
+      ↓
+scores bubble back up the tree
+      ↓
+Best Move Selected → printed to terminal
+```
+
+---
+
+## Current Limitations
+
+```
+→ No castling
+→ No en passant
+→ Pawn promotion defaults to queen only
+→ No opening book
+→ No transposition table (same position recalculated multiple times)
+→ No iterative deepening
+→ Static arrays instead of vectors (not modern C++)
+→ No UCI protocol (cannot connect to chess GUIs yet)
+```
+
+---
+
+## Roadmap
+
+```
+✅ Day 1 → Board representation + Move generation
+✅ Day 2 → Evaluation function + Negamax search
+✅ Day 3 → Alpha-Beta pruning
+✅ Day 4 → Piece Square Tables (PSQT)
+⬜ Day 5 → Castling + En passant
+⬜ Day 6 → UCI Protocol — connect to Arena/Cute Chess GUI
+⬜ Day 7 → Transposition Table
+⬜ Day 8 → Vectors + modern C++ refactor
+```
+
+---
+
+## ELO Estimate
+
+```
+Current (PSQT + Alpha-Beta depth 3) → ~1000 ELO
+After transposition table           → ~1200 ELO
+After deeper search (depth 5)       → ~1400 ELO
+```
+
+---
+
+## References
+
+- Shannon, C. (1950). Programming a Computer for Playing Chess
+- Piece values and PSQT tables: chessprogramming.org
+- Negamax algorithm: chessprogramming.org/Negamax
